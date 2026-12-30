@@ -11,6 +11,7 @@ import { PATCH as saveSettings } from "@/app/api/workspace/settings/route";
 import { POST as onboard } from "@/app/api/onboarding/route";
 import { GET as getWorkspace } from "@/app/api/workspace/route";
 import type { BusinessAction, WorkspaceUser } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const mocks = vi.hoisted(() => ({
   cookieGet: vi.fn(),
@@ -59,9 +60,9 @@ beforeEach(async () => {
   mocks.cookieGet.mockReset();
   mocks.clerkUser.mockReset().mockResolvedValue(null);
   await repository.reset(demoWorkspace.businessId);
-  await repository.addScan(demoWorkspace.businessId, {
+  await repository.addIngestion(demoWorkspace.businessId, ingestionWith({
     actions: [action], revenueLeaks: [],
-  });
+  }));
 });
 
 afterEach(() => { vi.unstubAllEnvs(); });

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getDatabasePool } from "@/lib/server/database";
 import { postgresWorkspaceRepository } from "@/lib/server/postgres-repository";
 import type { BusinessAction, WorkspaceSnapshot } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const testDatabaseUrl = process.env.OPSPILOT_TEST_DATABASE_URL;
 
@@ -93,10 +94,10 @@ async function createPendingAction() {
     value: 100,
   };
 
-  await postgresWorkspaceRepository.addScan(businessId, {
+  await postgresWorkspaceRepository.addIngestion(businessId, ingestionWith({
     actions: [action],
     revenueLeaks: [],
-  });
+  }));
 
   return { businessId, action, userId };
 }

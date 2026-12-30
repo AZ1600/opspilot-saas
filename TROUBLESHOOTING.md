@@ -210,3 +210,21 @@ The health endpoint now calls a dedicated `checkHealth` repository method. Postg
 Before merging into a deployed production branch, configure PostgreSQL and the connection URL in Vercel's Production environment and apply `database/schema.sql` to that database. If those settings are absent, workspace traffic will deliberately return 503. This change does not copy existing local JSON data into PostgreSQL.
 
 Validation: 304 unit tests and 54 real PostgreSQL integration tests passed, plus TypeScript and application lint, in an isolated source copy. New coverage comprises 31 selector/configuration/proxy/health cases, 5 real filesystem health cases and 2 database cases verifying unchanged table counts, business records, bindings and billing state. Run the production build after applying the complete replacements.
+
+## The scan button returned a hard-coded result
+
+Date: 30 December 2026
+
+"Run AI scan" called an endpoint that added the same customer and quote value on
+every click, without reading any message. That endpoint is removed. The button
+now classifies the unscanned inbox messages through the existing scan route.
+
+Connecting it exposed four faults in the real path:
+
+- The rules classifier assigned a default value when a message stated no amount,
+  which inflated the revenue totals. It now records zero.
+- The sender's address was read as the customer even when the message named one.
+- Scanning several messages kept the text of only the first.
+- Repeated or simultaneous scans of one message created duplicate actions.
+
+The PostgreSQL concurrency test fails when the row lock is removed.

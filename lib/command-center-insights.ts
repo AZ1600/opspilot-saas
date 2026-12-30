@@ -38,11 +38,16 @@ export type DailyBrief = {
   nextBestMove: string;
 };
 
-export const currency = new Intl.NumberFormat("en-US", {
+export const currency = new Intl.NumberFormat("en-GB", {
   style: "currency",
-  currency: "USD",
+  currency: "GBP",
   maximumFractionDigits: 0,
 });
+
+// A message that states no amount is stored as zero, which is not a £0 opportunity.
+export function formatStatedAmount(value: number) {
+  return value > 0 ? currency.format(value) : "No amount stated";
+}
 
 const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

@@ -21,7 +21,7 @@ export function classifyInput(
   const now = Date.now();
   const category = detectCategory(lower);
   const customer = detectCustomer(text);
-  const value = detectValue(text, category);
+  const value = detectValue(text);
   const summary = createSummary(text, category, customer);
 
   const ingestion: IngestionRecord = {
@@ -39,6 +39,7 @@ export function classifyInput(
     customer,
     lower,
     now,
+    source,
     summary,
     value,
   });
@@ -50,6 +51,7 @@ export function classifyInput(
       action,
       category,
       customer,
+      source,
       value,
     }),
     customerRisks: createCustomerRisks({
@@ -82,7 +84,10 @@ function detectCategory(lower: string): Classification {
 }
 
 function detectCustomer(text: string) {
-  const companyMatch = text.match(/\b(?:from|customer|client|company):\s*([^.,;\n]+)/i);
+  // A named customer in the message is better evidence than the sender's address.
+  const companyMatch = text.match(/\b(?:customer|client|company):\s*([^.,;\n]+)/i);
+  const sender = companyMatch ? null : detectSender(text);
+  if (sender) return sender;
   if (companyMatch?.[1]) {
     return companyMatch[1]
       .replace(/\s+(?:has|is|was|wants|asked|needs|sent|said|called|emailed|may|with|for)\b.*$/i, "")
@@ -93,17 +98,29 @@ function detectCustomer(text: string) {
   return nameMatch?.[1] ?? "Unknown customer";
 }
 
-function detectValue(text: string, category: Classification) {
-  const moneyMatch = text.match(/(?:\$|£)(\d[\d,]*(?:\.\d{1,2})?)/);
-  if (moneyMatch?.[1]) {
-    return Number(moneyMatch[1].replaceAll(",", ""));
+function detectSender(text: string) {
+  const sender = text.match(/\bfrom:\s*([^\n]+)/i)?.[1].trim();
+  if (!sender) return null;
+
+  const address = sender.match(/[^\s<>"]+@[^\s<>"]+/)?.[0];
+  if (address) {
+    const displayName = sender.split("<")[0].replaceAll('"', "").trim();
+    return sender.includes("<") && displayName ? displayName : address;
   }
 
-  if (category === "complaint") return 1800;
-  if (category === "invoice") return 950;
-  if (category === "lead") return 1500;
-  if (category === "booking") return 350;
-  return 500;
+  return (
+    sender
+      .split(/[.,;]/)[0]
+      .replace(/\s+(?:has|is|was|wants|asked|needs|sent|said|called|emailed|may|with|for)\b.*$/i, "")
+      .trim() || null
+  );
+}
+
+// Zero means the message states no amount. Never guess one: these values are
+// added up into the revenue totals an owner makes decisions from.
+function detectValue(text: string) {
+  const amount = text.match(/[$£€]\s?(\d[\d,]*(?:\.\d{1,2})?)/)?.[1];
+  return amount ? Number(amount.replaceAll(",", "")) : 0;
 }
 
 function createSummary(text: string, category: Classification, customer: string) {
@@ -133,6 +150,7 @@ function createAction({
   customer,
   lower,
   now,
+  source,
   summary,
   value,
 }: {
@@ -140,6 +158,7 @@ function createAction({
   customer: string;
   lower: string;
   now: number;
+  source: IngestionRecord["source"];
   summary: string;
   value: number;
 }): BusinessAction {
@@ -158,8 +177,8 @@ function createAction({
     status: "pending",
     age: "new",
     summary,
-    draft: draftFor(category, customer),
-    reasonCodes: reasonCodesFor(category, urgent),
+    draft: draftFor(category, customer.includes("@") ? "there" : customer),
+    reasonCodes: reasonCodesFor(category, urgent, source),
   };
 }
 
@@ -167,11 +186,13 @@ function createRevenueLeaks({
   action,
   category,
   customer,
+  source,
   value,
 }: {
   action: BusinessAction;
   category: Classification;
   customer: string;
+  source: IngestionRecord["source"];
   value: number;
 }): RevenueLeak[] {
   if (!["lead", "invoice", "booking"].includes(category)) {
@@ -181,7 +202,7 @@ function createRevenueLeaks({
   return [
     {
       id: `rev-${action.id}`,
-      source: "Manual paste",
+      source,
       issue: revenueIssueFor(category),
       customer,
       value,
@@ -212,7 +233,7 @@ function createCustomerRisks({
       name: customer,
       level: hasAny(lower, ["cancel", "angry", "second time", "again"]) ? "high" : "medium",
       value,
-      reason: "Manual input contained complaint or churn-risk language.",
+      reason: "The message contained complaint or churn-risk language.",
       nextMove: "Send owner apology and offer a specific fix today.",
     },
   ];
@@ -246,8 +267,12 @@ function draftFor(category: Classification, customer: string) {
   return `Hi ${customer}, thanks for the update. I am reviewing this and will come back with the next step shortly.`;
 }
 
-function reasonCodesFor(category: Classification, urgent: boolean) {
-  return [category, urgent ? "urgent signal" : "follow-up due", "manual ingestion"];
+function reasonCodesFor(
+  category: Classification,
+  urgent: boolean,
+  source: IngestionRecord["source"],
+) {
+  return [category, urgent ? "urgent signal" : "follow-up due", source === "Manual paste" ? "manual ingestion" : "inbox message"];
 }
 
 function revenueIssueFor(category: Classification) {

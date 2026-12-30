@@ -7,6 +7,7 @@ import { POST as reset } from "@/app/api/workspace/reset/route";
 import { authenticatedBusinessId } from "@/lib/server/authenticated-identity";
 import type { BusinessAction, WorkspaceUser } from "@/lib/types";
 import { demoWorkspace } from "@/lib/demo-data";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn() }));
 vi.mock("@/lib/server/auth", async (importOriginal) => ({
@@ -147,7 +148,7 @@ describe("PostgreSQL demo reset boundary", () => {
   it("resets the local demo after approvals without deleting another business's records", async () => {
     const session = await prepareDemo();
     const action: BusinessAction = { ...demoWorkspace.actions[0], id: "reset-approved-action", status: "pending" };
-    await postgresWorkspaceRepository.addScan(session.businessId, { actions: [action], revenueLeaks: [] });
+    await postgresWorkspaceRepository.addIngestion(session.businessId, ingestionWith({ actions: [action], revenueLeaks: [] }));
     await postgresWorkspaceRepository.updateActionDecision(session.businessId, action.id, "approved", { id: owner.id });
     const identity = { provider: "clerk" as const, emailVerified: true as const,
       providerUserId: "reset-other-" + randomUUID(), email: randomUUID() + "@example.test", fullName: "Other Owner",

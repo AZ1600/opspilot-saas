@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fileWorkspaceRepository } from "@/lib/server/workspace-store";
 import type { BusinessAction } from "@/lib/types";
+import { ingestionWith, scanOf } from "@/tests/helpers/ingestion";
 
 describe("fileWorkspaceRepository", () => {
   it("preserves the authenticated owner when onboarding a workspace", async () => {
@@ -37,6 +38,25 @@ describe("fileWorkspaceRepository", () => {
     });
   });
 
+  it("stores one record per scanned message and ignores a repeated scan", async () => {
+    const businessId = "test-business-inbox-scan";
+    const before = await fileWorkspaceRepository.reset(businessId);
+    const messages = before.inboxMessages;
+
+    const first = await fileWorkspaceRepository.addInboxScan(
+      businessId, messages.map((message) => scanOf(message, "first")),
+    );
+    const second = await fileWorkspaceRepository.addInboxScan(
+      businessId, messages.map((message) => scanOf(message, "second")),
+    );
+
+    expect(first.scannedMessageIds).toEqual(messages.map((message) => message.id));
+    expect(first.workspace.ingestions.map((entry) => entry.rawText)).toEqual(messages.map((message) => message.body));
+    expect(first.workspace.actions).toHaveLength(before.actions.length + messages.length);
+    expect(second.scannedMessageIds).toEqual([]);
+    expect((await fileWorkspaceRepository.read(businessId)).actions).toEqual(first.workspace.actions);
+  });
+
   it("creates approval, impact, and execution records when an action is approved", async () => {
     const businessId = "test-business-repository";
     const initialWorkspace = await fileWorkspaceRepository.reset(businessId);
@@ -55,7 +75,7 @@ describe("fileWorkspaceRepository", () => {
       value: 1800,
     };
 
-    await fileWorkspaceRepository.addScan(businessId, {
+    await fileWorkspaceRepository.addIngestion(businessId, ingestionWith({
       actions: [action],
       revenueLeaks: [
         {
@@ -68,7 +88,7 @@ describe("fileWorkspaceRepository", () => {
           value: action.value,
         },
       ],
-    });
+    }));
 
     const approved = await fileWorkspaceRepository.updateActionDecision(
       businessId,

@@ -145,6 +145,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireSession).mockReset().mockResolvedValue({ businessId: owner.businessId, user: owner });
   for (const fn of Object.values(mocks.repository)) { fn.mockReset().mockResolvedValue(workspace); }
+  mocks.repository.addInboxScan.mockImplementation(async (_businessId, scans) => ({
+    scannedMessageIds: scans.map((entry: { messageId: string }) => entry.messageId), workspace,
+  }));
   mocks.repository.readBillingState.mockResolvedValue({
     stripeCustomerId: "cus_test", stripeSubscriptionId: null, subscriptionStatus: null,
   });
@@ -222,9 +225,9 @@ describe.each(routes)("$name request boundary", (route) => {
         break;
       case "inbox scan":
         expect(mocks.repository.read).toHaveBeenCalledExactlyOnceWith(owner.businessId);
-        expect(mocks.repository.addInboxScan).toHaveBeenCalledExactlyOnceWith(owner.businessId, expect.objectContaining({
-          scannedMessageIds: ["message-a"],
-        }));
+        expect(mocks.repository.addInboxScan).toHaveBeenCalledExactlyOnceWith(owner.businessId, [
+          expect.objectContaining({ messageId: "message-a" }),
+        ]);
         expect(mocks.classify).toHaveBeenCalledExactlyOnceWith(
           "From: message-a@example.test\nSubject: Invoice follow-up\nPlease resend our overdue invoice payment link.", "Gmail",
         );
@@ -305,13 +308,37 @@ describe("checkout and inbox success branches", () => {
     }));
     expect(response.status).toBe(200);
     expect(mocks.classify).toHaveBeenCalledTimes(2);
-    expect(mocks.repository.addInboxScan).toHaveBeenCalledExactlyOnceWith(owner.businessId, expect.objectContaining({
-      scannedMessageIds: ["message-a", "message-b"],
-      actions: [
-        { ...classification.actions[0], id: "classified-action-message-a" },
-        { ...classification.actions[0], id: "classified-action-message-b" },
-      ],
-    }));
+    expect(mocks.repository.addInboxScan).toHaveBeenCalledExactlyOnceWith(owner.businessId, ["message-a", "message-b"].map((messageId) =>
+      expect.objectContaining({
+        messageId,
+        ingestion: expect.objectContaining({ id: `ingestion-test-${messageId}` }),
+        actions: [{ ...classification.actions[0], id: `classified-action-${messageId}` }],
+      }),
+    ));
     expect((await response.json()).scanned).toBe(2);
+  });
+
+  it("does not classify or store a message that was already scanned", async () => {
+    mocks.repository.read.mockResolvedValue({
+      ...workspace,
+      inboxMessages: workspace.inboxMessages.map((message) => ({ ...message, status: "scanned" })),
+    });
+    const response = await scan(new NextRequest("http://localhost/api/inbox/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messageIds: ["message-a"] }),
+    }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).scanned).toBe(0);
+    expect(mocks.classify).not.toHaveBeenCalled();
+    expect(mocks.repository.addInboxScan).not.toHaveBeenCalled();
+  });
+
+  it("limits how many messages one scan can send to the classifier", async () => {
+    const messageIds = Array.from({ length: 51 }, (_, index) => `message-${index}`);
+    const response = await scan(new NextRequest("http://localhost/api/inbox/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messageIds }),
+    }));
+    expect(response.status).toBe(400);
+    expect(mocks.repository.read).not.toHaveBeenCalled();
+    expect(mocks.classify).not.toHaveBeenCalled();
   });
 });

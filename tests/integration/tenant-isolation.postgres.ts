@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getDatabasePool } from "@/lib/server/database";
 import { postgresWorkspaceRepository as repository } from "@/lib/server/postgres-repository";
 import type { BusinessAction } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const testDatabaseUrl = process.env.OPSPILOT_TEST_DATABASE_URL;
 
@@ -94,10 +95,10 @@ async function createTenant(label: string, actionId: string) {
     value: label === "Tenant A" ? 1500 : 4200,
   };
 
-  await repository.addScan(businessId, {
+  await repository.addIngestion(businessId, ingestionWith({
     actions: [action],
     revenueLeaks: [],
-  });
+  }));
 
   return { businessId, ownerName, action, userId };
 }
