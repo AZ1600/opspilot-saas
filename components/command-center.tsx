@@ -7,7 +7,6 @@ import type { AuthMode } from "@/lib/server/auth";
 import type {
   ActionStatus,
   BillingPlan,
-  BusinessAction,
   InboxMessage,
   OnboardingProfile,
   PainPoint,
@@ -15,11 +14,13 @@ import type {
   WorkspaceSnapshot,
 } from "@/lib/types";
 import { billingPlans } from "@/lib/billing";
+import { MAX_INBOX_SCAN_MESSAGES } from "@/lib/inbox-scan";
 import {
   buildCustomerProfiles,
   buildDailyBrief,
   can,
   currency,
+  formatStatedAmount,
   formatDateTime,
 } from "@/lib/command-center-insights";
 
@@ -56,7 +57,6 @@ export function CommandCenter({
   const [filter, setFilter] = useState<Filter>("all");
   const [toast, setToast] = useState("");
   const [isLoading, setIsLoading] = useState(!isPublicDemo);
-  const [isScanning, setIsScanning] = useState(false);
   const [isIngesting, setIsIngesting] = useState(false);
   const [isScanningInbox, setIsScanningInbox] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
@@ -88,6 +88,9 @@ export function CommandCenter({
   const [lastInviteEmail, setLastInviteEmail] = useState("");
   const [isInviting, setIsInviting] = useState(false);
 
+  const unscannedIds = workspace.inboxMessages
+    .filter((message) => message.status === "unscanned")
+    .map((message) => message.id);
   const pendingActions = workspace.actions.filter(
     (action) => action.status === "pending",
   );
@@ -235,30 +238,6 @@ export function CommandCenter({
     }
   }
 
-  async function runScan() {
-    setIsScanning(true);
-
-    try {
-      const response = await fetch("/api/actions/scan", { method: "POST" });
-      if (!response.ok) {
-        throw new Error("Scan failed");
-      }
-
-      const result = (await response.json()) as {
-        action: BusinessAction;
-        revenueLeak: WorkspaceSnapshot["revenueLeaks"][number];
-        workspace: WorkspaceSnapshot;
-      };
-
-      setWorkspace(result.workspace);
-      notify("AI scan complete. New revenue recovery action found.");
-    } catch {
-      notify("Scan failed. Try again in a moment.");
-    } finally {
-      setIsScanning(false);
-    }
-  }
-
   async function resetWorkspace() {
     try {
       const response = await fetch("/api/workspace/reset", { method: "POST" });
@@ -319,21 +298,17 @@ export function CommandCenter({
   }
 
   function selectAllUnscanned() {
-    setSelectedMessageIds(
-      workspace.inboxMessages
-        .filter((message) => message.status === "unscanned")
-        .map((message) => message.id),
-    );
+    setSelectedMessageIds(unscannedIds);
   }
 
-  async function scanSelectedInboxMessages() {
+  async function scanInboxMessages(messageIds: string[]) {
     setIsScanningInbox(true);
 
     try {
       const response = await fetch("/api/inbox/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messageIds: selectedMessageIds }),
+        body: JSON.stringify({ messageIds: messageIds.slice(0, MAX_INBOX_SCAN_MESSAGES) }),
       });
 
       if (!response.ok) {
@@ -348,9 +323,13 @@ export function CommandCenter({
       setWorkspace(result.workspace);
       setSelectedMessageIds([]);
       setView("actions");
-      notify(`${result.scanned} Gmail message${result.scanned === 1 ? "" : "s"} scanned into actions.`);
+      notify(
+        result.scanned === 0
+          ? "Those messages were already scanned. Nothing new was added."
+          : `${result.scanned} inbox message${result.scanned === 1 ? "" : "s"} scanned into actions.`,
+      );
     } catch {
-      notify("Could not scan those inbox messages. Select at least one unscanned message.");
+      notify("Could not scan those inbox messages. Try again.");
     } finally {
       setIsScanningInbox(false);
     }
@@ -787,8 +766,8 @@ export function CommandCenter({
             </p>
           </div>
           <div className="topbar-actions">
-            <button className="primary-button" disabled={isScanning || !canScanInbox} onClick={runScan} type="button">
-              {isScanning ? "Scanning..." : "Run AI scan"}
+            <button className="primary-button" disabled={isScanningInbox || unscannedIds.length === 0 || !canScanInbox} onClick={() => scanInboxMessages(unscannedIds)} type="button">
+              {isScanningInbox ? "Scanning..." : unscannedIds.length === 0 ? "Inbox scanned" : `Scan inbox (${unscannedIds.length})`}
             </button>
             {canResetWorkspace && (
               <button className="secondary-button" onClick={resetWorkspace} type="button">
@@ -877,7 +856,7 @@ export function CommandCenter({
                     <article className="brief-card" key={action.id}>
                       <div className="tag-row">
                         <span className={`pill ${action.priority}`}>{action.priority}</span>
-                        <span className="pill">{currency.format(action.value)}</span>
+                        <span className="pill">{formatStatedAmount(action.value)}</span>
                         <span className="pill">{action.source}</span>
                       </div>
                       <strong>{action.title}</strong>
@@ -990,7 +969,7 @@ export function CommandCenter({
                   <button
                     className="primary-button"
                     disabled={isScanningInbox || selectedMessageIds.length === 0 || !canScanInbox}
-                    onClick={scanSelectedInboxMessages}
+                    onClick={() => scanInboxMessages(selectedMessageIds)}
                     type="button"
                   >
                     {isScanningInbox ? "Scanning..." : `Scan selected (${selectedMessageIds.length})`}
@@ -1110,7 +1089,7 @@ export function CommandCenter({
         {view === "actions" && (
           <section className="panel">
             <div className="panel-row">
-              <PanelHeading eyebrow="Action center" title="AI-found work that needs a decision" />
+              <PanelHeading eyebrow="Action center" title="Work that needs a decision" />
               <div className="segments">
                 {(["all", "urgent", "pending"] as const).map((item) => (
                   <button
@@ -1131,7 +1110,7 @@ export function CommandCenter({
                     <div className="tag-row">
                       <span className={`pill ${action.priority}`}>{action.priority}</span>
                       <span className="pill">{action.source}</span>
-                      <span className="pill">{currency.format(action.value)}</span>
+                      <span className="pill">{formatStatedAmount(action.value)}</span>
                       <span className="pill">{action.status}</span>
                     </div>
                     <h2>{action.title}</h2>
@@ -1268,7 +1247,7 @@ export function CommandCenter({
                       <td>{leak.source}</td>
                       <td>{leak.customer}</td>
                       <td>{leak.issue}<br /><small>{leak.age}</small></td>
-                      <td>{currency.format(leak.value)}</td>
+                      <td>{formatStatedAmount(leak.value)}</td>
                       <td>{leak.nextMove}</td>
                     </tr>
                   ))}
@@ -1864,7 +1843,7 @@ function InboxMessageCard({
       <p>{message.preview}</p>
       <div className="tag-row">
         <span className={`pill ${message.status}`}>{message.status}</span>
-        <span className="pill">{currency.format(message.estimatedValue)}</span>
+        <span className="pill">{formatStatedAmount(message.estimatedValue)}</span>
       </div>
     </article>
   );

@@ -3,7 +3,7 @@ import { classifyManualInputWithProvider } from "@/lib/ai/openai-ingestion";
 import { presentWorkspace, requireSession } from "@/lib/server/auth";
 import { forbidden, hasPermission } from "@/lib/server/permissions";
 import { getWorkspaceRepository } from "@/lib/server/repository";
-import type { IngestionInsert } from "@/lib/server/workspace-repository";
+import type { InboxScanInsert, IngestionInsert } from "@/lib/server/workspace-repository";
 
 import { badRequest, readJsonObject, validateMessageIds } from "@/lib/server/request-validation";
 
@@ -38,31 +38,33 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const classified = await Promise.all(
-    selectedMessages.map((message) =>
-      classifyManualInputWithProvider(
+  const unscanned = selectedMessages.filter(
+    (message) => message.status === "unscanned",
+  );
+  const scans = await Promise.all(
+    unscanned.map(async (message): Promise<InboxScanInsert> => {
+      const classification = await classifyManualInputWithProvider(
         [
           `From: ${message.from}`,
           `Subject: ${message.subject}`,
           message.body,
         ].join("\n"),
         "Gmail",
-      ),
-    ),
+      );
+      return {
+        ...uniquifyClassification(classification, message.id),
+        messageId: message.id,
+      };
+    }),
   );
-  const merged = mergeClassifications(
-    classified.map((classification, index) =>
-      uniquifyClassification(classification, selectedMessages[index].id),
-    ),
-  );
-  const nextWorkspace = await repository.addInboxScan(session.businessId, {
-    ...merged,
-    scannedMessageIds: selectedMessages.map((message) => message.id),
-  });
+  const result =
+    scans.length > 0
+      ? await repository.addInboxScan(session.businessId, scans)
+      : { scannedMessageIds: [], workspace };
 
   return NextResponse.json({
-    scanned: selectedMessages.length,
-    workspace: presentWorkspace(nextWorkspace, session),
+    scanned: result.scannedMessageIds.length,
+    workspace: presentWorkspace(result.workspace, session),
   });
 }
 
@@ -87,24 +89,5 @@ function uniquifyClassification(
       ...risk,
       id: `${risk.id}-${messageId}`,
     })),
-  };
-}
-
-function mergeClassifications(classified: IngestionInsert[]): IngestionInsert {
-  const [first, ...rest] = classified;
-
-  return {
-    ingestion: first.ingestion,
-    actions: classified.flatMap((item) => item.actions),
-    revenueLeaks: classified.flatMap((item) => item.revenueLeaks),
-    customerRisks: classified.flatMap((item) => item.customerRisks),
-    ...(rest.length > 0
-      ? {
-          ingestion: {
-            ...first.ingestion,
-            summary: `${classified.length} Gmail messages scanned into OpsPilot actions.`,
-          },
-        }
-      : {}),
   };
 }

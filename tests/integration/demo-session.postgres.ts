@@ -5,6 +5,7 @@ import { getDatabasePool } from "@/lib/server/database";
 import { postgresWorkspaceRepository } from "@/lib/server/postgres-repository";
 import type { BusinessAction, WorkspaceUser } from "@/lib/types";
 import { demoWorkspace } from "@/lib/demo-data";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const testDatabaseUrl = process.env.OPSPILOT_TEST_DATABASE_URL;
 
@@ -100,9 +101,9 @@ async function approveDemoAction() {
     title: "Resolve invoice issue",
     value: 100,
   };
-  await postgresWorkspaceRepository.addScan(session.businessId, {
+  await postgresWorkspaceRepository.addIngestion(session.businessId, ingestionWith({
     actions: [action], revenueLeaks: [],
-  });
+  }));
   const approved = await postgresWorkspaceRepository.updateActionDecision(
     session.businessId, action.id, "approved", { id: session.user.id },
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { billingPlans } from "@/lib/billing";
+import { MAX_INBOX_SCAN_MESSAGES } from "@/lib/inbox-scan";
 import type { BillingPlan, PainPoint, TeamInvite, WorkspaceSettings } from "@/lib/types";
 
 type ValidationResult<T> =
@@ -107,6 +108,9 @@ export function validateMessageIds(
   const value = body.messageIds;
   if (!Array.isArray(value) || value.length === 0) {
     return { ok: false, error: "Select at least one inbox message." };
+  }
+  if (value.length > MAX_INBOX_SCAN_MESSAGES) {
+    return { ok: false, error: `Scan up to ${MAX_INBOX_SCAN_MESSAGES} messages at a time.` };
   }
   const ids: string[] = [];
   for (const id of value) {

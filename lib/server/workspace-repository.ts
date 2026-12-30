@@ -10,7 +10,6 @@ import type {
   WorkspaceSnapshot,
 } from "@/lib/types";
 
-export type ScanInsert = Pick<WorkspaceSnapshot, "actions" | "revenueLeaks">;
 export type IngestionInsert = {
   ingestion: IngestionRecord;
   actions: WorkspaceSnapshot["actions"];
@@ -18,7 +17,12 @@ export type IngestionInsert = {
   customerRisks: WorkspaceSnapshot["customerRisks"];
 };
 export type InboxScanInsert = IngestionInsert & {
+  messageId: string;
+};
+export type InboxScanResult = {
+  // Only the messages this call scanned, not ones another scan had already taken.
   scannedMessageIds: string[];
+  workspace: WorkspaceSnapshot;
 };
 export type ConnectorUpdate = ConnectedAccount;
 export type InboxImport = {
@@ -93,15 +97,14 @@ export type WorkspaceRepository = {
     businessId: string,
     invite: TeamInvite,
   ): Promise<WorkspaceSnapshot>;
-  addScan(businessId: string, scan: ScanInsert): Promise<WorkspaceSnapshot>;
   addIngestion(
     businessId: string,
     ingestion: IngestionInsert,
   ): Promise<WorkspaceSnapshot>;
   addInboxScan(
     businessId: string,
-    scan: InboxScanInsert,
-  ): Promise<WorkspaceSnapshot>;
+    scans: InboxScanInsert[],
+  ): Promise<InboxScanResult>;
   upsertConnectedAccount(
     businessId: string,
     account: ConnectorUpdate,

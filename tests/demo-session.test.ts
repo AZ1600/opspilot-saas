@@ -9,6 +9,7 @@ import { fileWorkspaceRepository as repository } from "@/lib/server/workspace-st
 import { POST as login } from "@/app/api/auth/login/route";
 import { PATCH as decide } from "@/app/api/actions/[id]/status/route";
 import type { BusinessAction, WorkspaceUser } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 const mocks = vi.hoisted(() => ({
   cookieGet: vi.fn(),
@@ -57,9 +58,9 @@ beforeEach(async () => {
   mocks.cookieGet.mockReset();
   mocks.clerkUser.mockReset().mockResolvedValue(null);
   await repository.reset(demoWorkspace.businessId);
-  await repository.addScan(demoWorkspace.businessId, {
+  await repository.addIngestion(demoWorkspace.businessId, ingestionWith({
     actions: [action], revenueLeaks: [],
-  });
+  }));
 });
 
 afterEach(() => { vi.unstubAllEnvs(); });

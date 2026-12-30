@@ -109,7 +109,7 @@ async function classifyWithOpenAI(
     body: JSON.stringify({
       model: process.env.OPENAI_MODEL ?? "gpt-4.1-mini",
       instructions:
-        "You classify messy small-business operations text for a service company. Return concise, safe, owner-approved workflow data. Never claim a message was sent.",
+        "You classify messy small-business operations text for a service company. Return concise, safe, owner-approved workflow data. Never claim a message was sent. Set value to the amount stated in the text, or 0 when no amount is stated. Never estimate an amount.",
       input: `Classify this business signal and create the next best owner-approved action:\n\n${rawText}`,
       text: {
         format: {
@@ -152,6 +152,10 @@ function toIngestionInsert(
   classification: OpenAIClassification,
 ): IngestionInsert {
   const now = Date.now();
+  // The model is told not to estimate; a text without digits cannot state an amount.
+  const value = /\d/.test(rawText)
+    ? Math.max(0, Math.round(classification.value))
+    : 0;
   const ingestion: IngestionRecord = {
     id: `ingestion-${now}`,
     source,
@@ -172,7 +176,7 @@ function toIngestionInsert(
         title: classification.actionTitle,
         source: "Gmail",
         customer: classification.customer,
-        value: Math.max(0, Math.round(classification.value)),
+        value,
         priority: classification.priority,
         status: "pending",
         age: "new",
@@ -185,10 +189,10 @@ function toIngestionInsert(
       ? [
           {
             id: `rev-${actionId}`,
-            source: "Manual paste",
+            source,
             issue: classification.revenueIssue,
             customer: classification.customer,
-            value: Math.max(0, Math.round(classification.value)),
+            value,
             age: "new",
             nextMove: classification.nextMove,
           },
@@ -200,7 +204,7 @@ function toIngestionInsert(
             id: `risk-${now}`,
             name: classification.customer,
             level: classification.riskLevel,
-            value: Math.max(0, Math.round(classification.value)),
+            value,
             reason: classification.riskReason,
             nextMove: classification.riskNextMove,
           },

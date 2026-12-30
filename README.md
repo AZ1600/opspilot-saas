@@ -37,18 +37,18 @@ For engineers reviewing the implementation, these links provide direct access to
 
 | Check | Recorded result |
 | --- | --- |
-| Application tests | **304 passed across 21 files** |
+| Application tests | **324 passed across 23 files** |
 | ESLint | Passed |
 | TypeScript | Passed |
 | Next.js production build | Passed |
 | Fresh npm installation | Passed |
 | npm dependency audit | **0 reported vulnerabilities** |
-| Next.js | Updated to 16.4.3 |
+| Next.js | Updated to 16.5.3 |
 | Vitest | Updated to 4.1.12 |
 | Zod | Resolved to patched version 4.6.7 |
-| PostgreSQL integration | Separate test suite configured in GitHub Actions |
+| PostgreSQL integration | **56 passed across 10 files**; also runs in GitHub Actions |
 
-These local results were recorded on 30 October 2026. The PostgreSQL integration suite is separate from the 304 application tests and must be validated independently.
+These results were recorded on 30 December 2026. The PostgreSQL integration suite is separate from the 324 application tests.
 
 A clean dependency audit does not guarantee the absence of application-level security defects.
 
@@ -189,7 +189,7 @@ flowchart TD
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Next.js 16.4.3, React, TypeScript |
+| Frontend | Next.js 16.5.3, React, TypeScript |
 | Backend | Next.js API routes, Node.js |
 | Authentication | Clerk |
 | Database | PostgreSQL / Neon |
@@ -285,6 +285,15 @@ The classification engine can generate:
 - Supporting reason codes
 
 The resulting records are stored in the selected workspace.
+
+### Inbox Scan
+
+**Scan inbox** classifies the workspace's unscanned messages, up to 50 at a time, and stores one ingestion record per message so each recommendation can be traced to its source.
+
+- A message is scanned once. PostgreSQL locks the selected messages, so two simultaneous scans cannot create duplicate actions.
+- A value is recorded only when the message states an amount. Otherwise it is stored as zero and shown as "No amount stated".
+
+[Scan route](app/api/inbox/scan/route.ts) · [Concurrency test](tests/integration/inbox-scan.postgres.ts)
 
 ### Deterministic and AI-Assisted Modes
 
@@ -538,11 +547,11 @@ Run:
 npm run test
 ```
 
-Recorded local baseline, 30 October 2026:
+Recorded baseline, 30 December 2026:
 
 ```text
-Test Files  21 passed (21)
-Tests       304 passed (304)
+Test Files  23 passed (23)
+Tests       324 passed (324)
 ```
 
 The application tests include:
@@ -603,6 +612,7 @@ The tests cover areas including:
 - Authentication identity handling
 - Approval attribution
 - Approval idempotency
+- Simultaneous inbox scans
 - Onboarding safety
 - Demo-session isolation
 - Storage health

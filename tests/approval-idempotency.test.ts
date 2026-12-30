@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fileWorkspaceRepository } from "@/lib/server/workspace-store";
 import type { BusinessAction } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 describe("approval retries", () => {
   it.each(["completed", "failed"] as const)(
@@ -24,10 +25,10 @@ describe("approval retries", () => {
         value: 100,
       };
 
-      await fileWorkspaceRepository.addScan(businessId, {
+      await fileWorkspaceRepository.addIngestion(businessId, ingestionWith({
         actions: [action],
         revenueLeaks: [],
-      });
+      }));
 
       const approved = await fileWorkspaceRepository.updateActionDecision(
         businessId,

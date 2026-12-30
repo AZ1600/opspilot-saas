@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { fileWorkspaceRepository } from "@/lib/server/workspace-store";
 import type { BusinessAction } from "@/lib/types";
+import { ingestionWith } from "@/tests/helpers/ingestion";
 
 function buildAction(
   id: string,
@@ -45,15 +46,15 @@ describe("workspace tenant isolation", () => {
       4200,
     );
 
-    await fileWorkspaceRepository.addScan(tenantA, {
+    await fileWorkspaceRepository.addIngestion(tenantA, ingestionWith({
       actions: [actionA],
       revenueLeaks: [],
-    });
+    }));
 
-    await fileWorkspaceRepository.addScan(tenantB, {
+    await fileWorkspaceRepository.addIngestion(tenantB, ingestionWith({
       actions: [actionB],
       revenueLeaks: [],
-    });
+    }));
 
     const beforeA =
       await fileWorkspaceRepository.read(tenantA);

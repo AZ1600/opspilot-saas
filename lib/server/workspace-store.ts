@@ -31,9 +31,9 @@ import type {
   ExecutionStatus,
   InboxImport,
   InboxScanInsert,
+  InboxScanResult,
   IngestionInsert,
   ResolvedSession,
-  ScanInsert,
   StripeBillingUpdate,
   StripeCustomerBillingUpdate,
   WorkspaceRepository,
@@ -372,18 +372,6 @@ export async function updateWorkspaceSettings(
   return nextWorkspace;
 }
 
-export async function addScanToWorkspace(businessId: string, scan: ScanInsert) {
-  const workspace = await readWorkspace(businessId);
-  const nextWorkspace: WorkspaceSnapshot = {
-    ...workspace,
-    actions: [...scan.actions, ...workspace.actions],
-    revenueLeaks: [...scan.revenueLeaks, ...workspace.revenueLeaks],
-  };
-
-  await writeWorkspace(businessId, nextWorkspace);
-  return nextWorkspace;
-}
-
 export async function addIngestionToWorkspace(
   businessId: string,
   ingestion: IngestionInsert,
@@ -403,23 +391,45 @@ export async function addIngestionToWorkspace(
 
 export async function addInboxScanToWorkspace(
   businessId: string,
-  scan: InboxScanInsert,
-) {
+  scans: InboxScanInsert[],
+): Promise<InboxScanResult> {
   const workspace = await readWorkspace(businessId);
-  const scannedIds = new Set(scan.scannedMessageIds);
+  const unscannedIds = new Set(
+    workspace.inboxMessages
+      .filter((message) => message.status === "unscanned")
+      .map((message) => message.id),
+  );
+  const accepted = scans.filter((scan) => unscannedIds.has(scan.messageId));
+  const scannedMessageIds = accepted.map((scan) => scan.messageId);
+
+  if (accepted.length === 0) {
+    return { scannedMessageIds, workspace };
+  }
+
   const nextWorkspace: WorkspaceSnapshot = {
     ...workspace,
     inboxMessages: workspace.inboxMessages.map((message) =>
-      scannedIds.has(message.id) ? { ...message, status: "scanned" } : message,
+      scannedMessageIds.includes(message.id)
+        ? { ...message, status: "scanned" }
+        : message,
     ),
-    ingestions: [scan.ingestion, ...(workspace.ingestions ?? [])],
-    actions: [...scan.actions, ...workspace.actions],
-    revenueLeaks: [...scan.revenueLeaks, ...workspace.revenueLeaks],
-    customerRisks: [...scan.customerRisks, ...workspace.customerRisks],
+    ingestions: [
+      ...accepted.map((scan) => scan.ingestion),
+      ...workspace.ingestions,
+    ],
+    actions: [...accepted.flatMap((scan) => scan.actions), ...workspace.actions],
+    revenueLeaks: [
+      ...accepted.flatMap((scan) => scan.revenueLeaks),
+      ...workspace.revenueLeaks,
+    ],
+    customerRisks: [
+      ...accepted.flatMap((scan) => scan.customerRisks),
+      ...workspace.customerRisks,
+    ],
   };
 
   await writeWorkspace(businessId, nextWorkspace);
-  return nextWorkspace;
+  return { scannedMessageIds, workspace: nextWorkspace };
 }
 
 export async function upsertConnectedAccount(
@@ -673,7 +683,6 @@ export const fileWorkspaceRepository: WorkspaceRepository = {
   updateStripeBilling,
   updateStripeBillingByCustomer,
   inviteTeamMember,
-  addScan: addScanToWorkspace,
   addIngestion: addIngestionToWorkspace,
   addInboxScan: addInboxScanToWorkspace,
   upsertConnectedAccount,

@@ -14,9 +14,9 @@ import type {
   ExecutionStatus,
   InboxImport,
   InboxScanInsert,
+  InboxScanResult,
   IngestionInsert,
   ResolvedSession,
-  ScanInsert,
   StripeBillingUpdate,
   StripeCustomerBillingUpdate,
   WorkspaceRepository,
@@ -682,22 +682,6 @@ async function inviteTeamMember(businessId: string, invite: TeamInvite) {
   });
 }
 
-async function addScan(businessId: string, scan: ScanInsert) {
-  return withTransaction(async (client) => {
-    await ensureWorkspaceInTransaction(client, businessId);
-
-    for (const action of scan.actions) {
-      await insertAction(client, businessId, action);
-    }
-
-    for (const leak of scan.revenueLeaks) {
-      await insertRevenueLeak(client, businessId, leak);
-    }
-
-    return readWorkspaceFromDatabaseOrThrow(client, businessId);
-  });
-}
-
 async function addIngestion(
   businessId: string,
   ingestion: IngestionInsert,
@@ -709,15 +693,36 @@ async function addIngestion(
   });
 }
 
-async function addInboxScan(businessId: string, scan: InboxScanInsert) {
+async function addInboxScan(
+  businessId: string,
+  scans: InboxScanInsert[],
+): Promise<InboxScanResult> {
   return withTransaction(async (client) => {
     await ensureWorkspaceInTransaction(client, businessId);
-    await insertIngestionBundle(client, businessId, scan);
+    // Lock in a fixed order. A second scan waits here, then finds nothing unscanned.
+    const claimed = await client.query<{ id: string }>(
+      `select id from inbox_messages
+       where business_id = $1 and id = any($2) and status = 'unscanned'
+       order by id
+       for update`,
+      [businessId, scans.map((scan) => scan.messageId)],
+    );
+    const claimedIds = new Set(claimed.rows.map((row) => row.id));
+    const accepted = scans.filter((scan) => claimedIds.has(scan.messageId));
+    const scannedMessageIds = accepted.map((scan) => scan.messageId);
+
+    for (const scan of accepted) {
+      await insertIngestionBundle(client, businessId, scan);
+    }
+
     await client.query(
       "update inbox_messages set status = 'scanned' where business_id = $1 and id = any($2)",
-      [businessId, scan.scannedMessageIds],
+      [businessId, scannedMessageIds],
     );
-    return readWorkspaceFromDatabaseOrThrow(client, businessId);
+    return {
+      scannedMessageIds,
+      workspace: await readWorkspaceFromDatabaseOrThrow(client, businessId),
+    };
   });
 }
 
@@ -1505,7 +1510,6 @@ export const postgresWorkspaceRepository: WorkspaceRepository = {
   updateStripeBilling,
   updateStripeBillingByCustomer,
   inviteTeamMember,
-  addScan,
   addIngestion,
   addInboxScan,
   upsertConnectedAccount,
